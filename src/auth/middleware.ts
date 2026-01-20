@@ -88,11 +88,15 @@ export async function authenticateToken(
         // Attach user to request
         req.user = user;
 
-        // Check if password change required (EXCEPT on change-password endpoints)
+        // Debug logging
+        console.log(`🔍 Auth check: path="${req.path}", must_change=${user.must_change_password}`);
+
+        // Check if password change required (EXCEPT on change-password endpoints and /api/auth/me)
         if (user.must_change_password &&
             !req.path.includes('/api/auth/change-password') &&
             !req.path.includes('/change-password.html') &&
-            !req.path.includes('/api/auth/me')) {  // Allow /me to check status
+            req.path !== '/api/auth/me') {  // Allow /me to check status
+            console.log(`❌ Blocking access to "${req.path}" - password change required`);
             res.status(403).json({
                 success: false,
                 error: 'Password change required',
@@ -102,6 +106,7 @@ export async function authenticateToken(
             return;
         }
 
+        console.log(`✅ Allowing access to "${req.path}"`);
         next();
 
     } catch (error: any) {
