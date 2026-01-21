@@ -289,6 +289,36 @@
             outline: none;
             border-color: #3b82f6;
         }
+
+        /* ================= TABS ================= */
+        .tab-container {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .tab-btn {
+            flex: 1;
+            padding: 8px;
+            background: #1a1a1a;
+            border: 2px solid #333;
+            color: #888;
+            cursor: pointer;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 10px;
+            transition: all 0.2s;
+        }
+
+        .tab-btn:hover {
+            background: #222;
+        }
+
+        .tab-btn.active {
+            background: #2563eb;
+            color: white;
+            border-color: #2563eb;
+            box-shadow: 0 0 10px rgba(37, 99, 235, 0.3);
+        }
     </style>
 </head>
 
@@ -334,6 +364,24 @@
 
             <div class="user-list" id="userList">
                 <div class="user-item">Loading users...</div>
+            </div>
+        </div>
+
+        <!-- RESOURCE VISIBILITY PANEL -->
+        <div class="panel">
+            <h2>👁️ RESOURCE VISIBILITY</h2>
+            <div class="tab-container">
+                <button class="tab-btn active" onclick="switchVisibilityTab('viewer')">VIEWER</button>
+                <button class="tab-btn" onclick="switchVisibilityTab('editor')">EDITOR</button>
+                <button class="tab-btn" onclick="switchVisibilityTab('admin')">ADMIN</button>
+            </div>
+            <div
+                style="margin-bottom: 10px; font-size: 12px; color: #888; border-left: 2px solid #2563eb; padding-left: 10px;">
+                Showing resources visible to <strong id="currentRoleDisplay" style="color: #2563eb;">VIEWER</strong>
+                role.
+            </div>
+            <div class="user-list" id="visibilityList">
+                <div class="user-item">Loading resources...</div>
             </div>
         </div>
     </div>
@@ -711,8 +759,95 @@
             }
         }
 
-        // Load users on page load
+        // ================= RESOURCE VISIBILITY =================
+        let allResources = [];
+        let currentVisibilityTab = 'viewer';
+
+        async function loadResources() {
+            try {
+                const response = await fetch('/api/resources', { credentials: 'include' });
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    throw new Error(`Server returned ${response.status}: ${errorText}`);
+                }
+
+                const result = await response.json();
+
+                if (result.success) {
+                    allResources = result.data;
+                    renderVisibilityList();
+                } else {
+                    throw new Error(result.error || 'Unknown error');
+                }
+            } catch (error) {
+                console.error('Error loading resources:', error);
+                document.getElementById('visibilityList').innerHTML = `<div class="user-item" style="color:#f88">Error: ${error.message}</div>`;
+            }
+        }
+
+        window.switchVisibilityTab = function (role) {
+            currentVisibilityTab = role;
+
+            // Update UI
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                const isActive = btn.textContent.toLowerCase() === role;
+                btn.className = `tab-btn ${isActive ? 'active' : ''}`;
+            });
+
+            document.getElementById('currentRoleDisplay').textContent = role.toUpperCase();
+            document.getElementById('currentRoleDisplay').style.color =
+                role === 'admin' ? '#ef4444' :
+                    role === 'editor' ? '#06b6d4' : '#3b82f6';
+
+            renderVisibilityList();
+        }
+
+        function renderVisibilityList() {
+            const listEl = document.getElementById('visibilityList');
+
+            // Filter resources based on the flag
+            const visibleResources = allResources.filter(r => r[`visible_to_${currentVisibilityTab}`] === true);
+
+            if (visibleResources.length > 0) {
+                listEl.innerHTML = visibleResources.map(r => {
+                    // Extract name from data JSON
+                    let name = 'Unnamed Resource';
+                    if (r.data) {
+                        if (typeof r.data === 'string') {
+                            try { r.data = JSON.parse(r.data); } catch (e) { }
+                        }
+                        name = r.data.name || r.data.title || r.data.doctor_name || name;
+                    }
+
+                    return `
+                        <div class="user-item">
+                            <div class="user-info">
+                                <strong style="color: #d0d0d0;">${name}</strong>
+                                <div style="font-size: 11px; color: #666; margin-top: 2px;">
+                                    ID: ${String(r.id || 'N/A').substring(0, 8)}...
+                                </div>
+                            </div>
+                            <span style="
+                                display: inline-block; 
+                                padding: 2px 8px; 
+                                background: #222; 
+                                border: 1px solid #444; 
+                                font-size: 10px; 
+                                color: #888;">
+                                ${(r.resource_type || 'UNKNOWN').toUpperCase()}
+                            </span>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                listEl.innerHTML = `<div class="user-item" style="color: #666; justify-content: center; font-style: italic;">No hidden secrets here. (Empty)</div>`;
+            }
+        }
+
+        // Load users and resources on page load
         loadUsers();
+        loadResources();
         initAdminManagement();
     </script>
 </body>

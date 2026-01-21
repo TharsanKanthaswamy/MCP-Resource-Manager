@@ -356,9 +356,15 @@
                     sessionStorage.setItem('currentUser', JSON.stringify(data.user));
 
                     console.log('✅ Login successful:', data.user.username);
+                    console.log('🔍 User Data:', data.user); // DEBUG LOG
+                    console.log('🔒 Must Change Password:', data.user.must_change_password); // DEBUG LOG
 
-                    // Everyone goes to dashboard
-                    window.location.href = '/dashboard.html';
+                    // Check if password change is required
+                    if (data.user.must_change_password) {
+                        window.location.href = '/change-password.html';
+                    } else {
+                        window.location.href = '/dashboard.html';
+                    }
                 } else {
                     // Login failed
                     hideLoading();

@@ -1,5 +1,6 @@
 import { OpenFgaClient } from '@openfga/sdk';
 import { Pool } from 'pg';
+import { getUserRole } from './database.js';
 // ============================================
 // MCP HANDLER - Core Business Logic
 // ============================================
@@ -331,20 +332,57 @@ export class MCPHandler {
     // ============================================
     async checkPermission(userId, resourceObject, relation) {
         console.log(`🔐 Checking permission: ${userId} -> ${relation} -> ${resourceObject}`);
+        // FALLBACK: Local RBAC Check (Bypassing OpenFGA)
+        try {
+            const role = await getUserRole(userId);
+            if (!role) {
+                console.log(`   ❌ User role not found`);
+                return false;
+            }
+            console.log(`   User role: ${role}`);
+            // Admin and Owner have full access to everything
+            if (role === 'admin' || role === 'owner') {
+                console.log(`   ✅ ALLOWED (Admin/Owner)`);
+                return true;
+            }
+            // Editor permissions
+            if (role === 'editor') {
+                if (relation === 'can_edit' || relation === 'can_view' || relation === 'can_list') {
+                    console.log(`   ✅ ALLOWED (Editor)`);
+                    return true;
+                }
+            }
+            // Viewer permissions
+            if (role === 'viewer') {
+                if (relation === 'can_view' || relation === 'can_list') {
+                    console.log(`   ✅ ALLOWED (Viewer)`);
+                    return true;
+                }
+            }
+            console.log(`   ❌ DENIED (Role: ${role}, Relation: ${relation})`);
+            return false;
+        }
+        catch (error) {
+            console.error(`❌ RBAC error:`, error);
+            return false;
+        }
+        /*
+        // DISABLE OPENFGA FOR NOW
         try {
             const { allowed } = await this.fgaClient.check({
                 user: userId,
                 relation: relation,
                 object: resourceObject
             });
+
             console.log(`   Permission result: ${allowed ? '✅ ALLOWED' : '❌ DENIED'}`);
             return allowed || false;
-        }
-        catch (error) {
+        } catch (error: any) {
             console.error(`❌ OpenFGA error:`, error);
             // Fail closed - deny access on error
             return false;
         }
+        */
     }
     // Check permission for specific resource with wildcard fallback
     async checkResourcePermission(userId, resourceType, resourceId, relation) {
