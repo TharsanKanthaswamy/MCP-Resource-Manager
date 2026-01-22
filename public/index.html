@@ -326,7 +326,7 @@
     </style>
 </head>
 
-<body>
+<body style="display: none;">
 
     <div class="container">
         <div class="header">
@@ -339,6 +339,10 @@
                 <span style="color: #e0e0e0;">Logged in: <strong id="currentUsername"></strong></span>
                 <span style="color: #e0e0e0; margin-left: 20px;">Role: <strong id="currentUserRole"></strong></span>
             </div>
+            <button onclick="logout()"
+                style="background: #ef4444; color: #fff; border: none; padding: 10px 20px; cursor: pointer; font-family: 'Press Start 2P', monospace; font-size: 10px; border-radius: 4px; margin-right: 10px;">
+                LOGOUT
+            </button>
             <button onclick="closeResourceManager()"
                 style="background: #3b82f6; color: #fff; border: none; padding: 10px 20px; cursor: pointer; font-family: 'Press Start 2P', monospace; font-size: 10px; border-radius: 4px;">
                 CLOSE
@@ -409,7 +413,22 @@
         }
 
         // Run auth check immediately
-        checkAuth();
+        checkAuth().then(authenticated => {
+            if (authenticated) {
+                document.body.style.display = 'flex';
+            }
+        });
+
+        async function logout() {
+            try {
+                await fetch('/api/auth/logout', { method: 'POST' });
+                sessionStorage.removeItem('currentUser');
+                window.location.href = '/login.html';
+            } catch (error) {
+                console.error('Logout failed:', error);
+                window.location.href = '/login.html';
+            }
+        }
 
         // Display current user info
         const user = JSON.parse(sessionStorage.getItem('currentUser'));
@@ -433,164 +452,7 @@
         const chatContainer = document.getElementById("chatContainer");
         const messageInput = document.getElementById("messageInput");
         const sendButton = document.getElementById("sendButton");
-        const userSelect = document.getElementById("userSelect");
-
-        function scrollToBottom() {
-            chatContainer.scrollTop = chatContainer.scrollHeight;
-        }
-
-        function addMessage(text, type = 'assistant', data = null) {
-            const messageDiv = document.createElement('div');
-            messageDiv.className = `message ${type}`;
-
-            let content = text;
-
-            // Only show raw data if it's a list of multiple items
-            if (data && Array.isArray(data) && data.length > 0) {
-                // Check if this is a detailed list response (not a follow-up)
-                const isDetailedList = text.toLowerCase().includes('you have') ||
-                    text.toLowerCase().includes('yep') ||
-                    text.toLowerCase().includes('found');
-
-                if (isDetailedList) {
-                    content += '<div class="data-display">';
-                    data.forEach(item => {
-                        const itemData = typeof item.data === 'string' ? JSON.parse(item.data) : item.data;
-                        content += `<div class="data-item">`;
-                        content += `<strong>${item.resource_type.toUpperCase()}:</strong> `;
-                        content += JSON.stringify(itemData, null, 2).replace(/[{}",]/g, '').trim();
-                        content += `</div>`;
-                    });
-                    content += '</div>';
-                }
-            }
-
-            messageDiv.innerHTML = `
-            <div class="message-bubble">${content}</div>
-            <div class="message-time">${new Date().toLocaleTimeString()}</div>
-        `;
-
-            chatContainer.appendChild(messageDiv);
-            scrollToBottom();
-        }
-
-        function showTyping() {
-            const typingDiv = document.createElement('div');
-            typingDiv.className = 'message assistant';
-            typingDiv.id = 'typing-indicator';
-            typingDiv.innerHTML = `
-            <div class="typing-indicator active">
-                <span></span><span></span><span></span>
-            </div>
-        `;
-            chatContainer.appendChild(typingDiv);
-            scrollToBottom();
-        }
-
-        function hideTyping() {
-            const typing = document.getElementById('typing-indicator');
-            if (typing) typing.remove();
-        }
-
-        async function sendMessage() {
-            const message = messageInput.value.trim();
-            if (!message) return;
-
-            // Get current user from sessionStorage
-            const currentUser = JSON.parse(sessionStorage.getItem('currentUser'));
-            if (!currentUser) {
-                addMessage('ERROR: User not found. Please refresh the page.', 'error');
-                return;
-            }
-            const userId = currentUser.user_id;
-
-            addMessage(message, 'user');
-            messageInput.value = '';
-
-            sendButton.disabled = true;
-            messageInput.disabled = true;
-            showTyping();
-
-            try {
-                const response = await fetch('/api/chat', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({ message, userId })
-                });
-
-                const result = await response.json();
-
-                hideTyping();
-
-                if (result.success) {
-                    addMessage(result.message, 'assistant', result.data);
-                } else {
-                    addMessage(result.message || result.error, 'error');
-                }
-            } catch (error) {
-                hideTyping();
-                addMessage('CONNECTION ERROR_', 'error');
-                console.error('Error:', error);
-            } finally {
-                sendButton.disabled = false;
-                messageInput.disabled = false;
-                messageInput.focus();
-            }
-        }
-
-        function sendSuggestion(text) {
-            messageInput.value = text;
-            sendMessage();
-        }
-
-        messageInput.addEventListener("keypress", e => {
-            if (e.key === "Enter") sendMessage();
-        });
-
-        // Load users from database and check admin access
-        async function loadUsersDropdown() {
-            try {
-                const response = await fetch('/api/admin/users');
-                const result = await response.json();
-
-                if (result.success && result.data.length > 0) {
-                    userSelect.innerHTML = result.data.map(user => {
-                        const username = user.username.charAt(0).toUpperCase() + user.username.slice(1);
-                        const roleLabel = user.role.charAt(0).toUpperCase() + user.role.slice(1);
-                        return `<option value="${user.user_id}">${username} (${roleLabel})</option>`;
-                    }).join('');
-                }
-
-                // Check admin access for initial user
-                checkAdminAccess();
-            } catch (error) {
-                console.error('Error loading users:', error);
-            }
-        }
-
-        // Check if current user has admin access
-        async function checkAdminAccess() {
-            const userId = userSelect.value;
-            const adminButton = document.getElementById('adminButton');
-
-            try {
-                const response = await fetch(`/api/user/role?userId=${encodeURIComponent(userId)}`);
-                const result = await response.json();
-
-                if (result.success && result.role === 'admin') {
-                    adminButton.style.display = 'block';
-                } else {
-                    adminButton.style.display = 'none';
-                }
-            } catch (error) {
-                console.error('Error checking admin access:', error);
-                adminButton.style.display = 'none';
-            }
-        }
-
-        // Load users on page load
-        loadUsersDropdown();
+        // Cleaned up unused user loading scripts
     </script>
 
 </body>
